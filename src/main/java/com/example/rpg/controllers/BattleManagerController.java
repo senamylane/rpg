@@ -1,6 +1,7 @@
 package com.example.rpg.controllers;
 
 import com.example.rpg.dto.CharacterSpellRequest;
+import com.example.rpg.dto.InitBattleRequest;
 import com.example.rpg.enums.ClassType;
 import com.example.rpg.enums.Spell;
 import com.example.rpg.gameCharacter.Enemy;
@@ -32,10 +33,10 @@ public class BattleManagerController {
     @Autowired
     private BattleRepository battleRepository;
 
-    @PostMapping(path = "/init") // Map ONLY POST Requests
+    @PostMapping(path = "/init")
     @Transactional
-    public @ResponseBody Battle initBattle(@RequestParam Long character_id) {
-        return battleManagerService.initBattle(character_id);
+    public @ResponseBody Battle initBattle(@Valid @RequestBody InitBattleRequest request) {
+        return battleManagerService.initBattle(request.getCharacterIds());
     }
 
     @PostMapping(path = "/end/{battle_id}") // Map ONLY POST Requests

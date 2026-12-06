@@ -12,12 +12,12 @@ import java.util.UUID;
 @Repository
 public interface BattleRepository extends JpaRepository<Battle, UUID> {
 
-    // Finds the current active battle for a given character ID
-    Optional<Battle> findByPlayerIdAndStatus(Long playerId, BattleStatus status);
+    // Finds the current active battle containing a given hero ID
+    Optional<Battle> findByPlayers_IdAndStatus(Long heroId, BattleStatus status);
 
-    // Checks if a character is already engaged in combat
-    boolean existsByPlayerIdAndStatus(Long playerId, BattleStatus status);
+    // Checks if a hero is already engaged in combat with the given status
+    boolean existsByPlayers_IdAndStatus(Long heroId, BattleStatus status);
 
-    // Retrieves all battles (past and present) associated with a character
-    List<Battle> findByPlayerId(Long playerId);
+    // Retrieves all battles associated with a hero ID
+    List<Battle> findByPlayers_Id(Long heroId);
 }

@@ -50,4 +50,9 @@ public class Mage extends Hero {
     public void weakeningBolt(Enemy enemy) {
         enemy.attack = enemy.attack / 2;
     }
+
+    public void weakeningBolt(List<Enemy> enemies) {
+        if (enemies.isEmpty()) return;
+        this.weakeningBolt(enemies.get(0));
+    }
 }

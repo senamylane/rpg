@@ -5,13 +5,17 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.MappedSuperclass;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
 import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
 
 @MappedSuperclass
 public abstract class GameCharacter {
+    private static final Logger log = LoggerFactory.getLogger(GameCharacter.class);
     @Id
     @GeneratedValue(strategy = GenerationType.AUTO)
     private Long id;
@@ -141,8 +145,16 @@ public abstract class GameCharacter {
     }
 
 
-    public void useSpell(Spell spell, List<GameCharacter> target) throws NoSuchMethodException, InvocationTargetException, IllegalAccessException {
+    public void useSpell(Spell spell, List<GameCharacter> targets) throws NoSuchMethodException, InvocationTargetException, IllegalAccessException {
+        if (spell == null) {
+            throw new IllegalArgumentException("Spell cannot be null");
+        }
 
+        String methodName = spell.name();
+        Method spellMethod = this.getClass().getMethod(methodName, List.class);
+        final Logger logger = LoggerFactory.getLogger(GameCharacter.class);
+        logger.info(spellMethod + " -- " + targets.size());
+        spellMethod.invoke(this, targets);
     }
 
     public void takeDamage(float amount) {

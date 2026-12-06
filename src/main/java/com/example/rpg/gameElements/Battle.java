@@ -13,12 +13,22 @@ import java.util.UUID;
 @Entity
 @Table(name = "active_battles")
 public class Battle {
+
+    public static final int MIN_PLAYERS = 1;
+    public static final int MAX_PLAYERS = 4;
+
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
-    @ManyToOne(optional = false, fetch = FetchType.LAZY)
-    @JoinColumn(name = "character_id")
-    private Hero player;
+
+    @ManyToMany(fetch = FetchType.LAZY)
+    @JoinTable(
+            name = "battle_heroes",
+            joinColumns = @JoinColumn(name = "battle_id"),
+            inverseJoinColumns = @JoinColumn(name = "character_id")
+    )
+    private List<Hero> players = new ArrayList<>();
+
     @OneToMany(cascade = CascadeType.ALL, orphanRemoval = true)
     @JoinColumn(name = "battle_id")
     private List<Enemy> enemies = new ArrayList<>();
@@ -35,8 +45,19 @@ public class Battle {
     }
 
     public Battle(Hero player, List<Enemy> enemies) {
-        this.player = player;
-        this.enemies = enemies;
+        if (player != null) {
+            this.players.add(player);
+        }
+        if (enemies != null) {
+            this.enemies = enemies;
+        }
+    }
+
+    public Battle(List<Hero> players, List<Enemy> enemies) {
+        setPlayers(players);
+        if (enemies != null) {
+            this.enemies = enemies;
+        }
     }
 
     public UUID getId() {
@@ -47,12 +68,34 @@ public class Battle {
         this.id = id;
     }
 
-    public Hero getPlayer() {
-        return player;
+    public List<Hero> getPlayers() {
+        return players;
     }
 
+    public void setPlayers(List<Hero> players) {
+        if (players == null || players.size() < MIN_PLAYERS || players.size() > MAX_PLAYERS) {
+            throw new IllegalArgumentException(
+                    "Battle requires between " + MIN_PLAYERS + " and " + MAX_PLAYERS + " players"
+            );
+        }
+        this.players = new ArrayList<>(players);
+    }
+
+    /**
+     * Backward-compatible helper for single-hero callers; returns first hero or null.
+     */
+    public Hero getPlayer() {
+        return players.isEmpty() ? null : players.get(0);
+    }
+
+    /**
+     * Backward-compatible helper for single-hero callers.
+     */
     public void setPlayer(Hero player) {
-        this.player = player;
+        this.players.clear();
+        if (player != null) {
+            this.players.add(player);
+        }
     }
 
     public List<Enemy> getEnemies() {
