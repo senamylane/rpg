@@ -12,77 +12,109 @@ import com.example.rpg.jpa.BattleRepository;
 import com.example.rpg.jpa.CharacterRepository;
 import com.example.rpg.jpa.EnemyRepository;
 import jakarta.transaction.Transactional;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.lang.reflect.InvocationTargetException;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.UUID;
+import java.util.*;
 import java.util.concurrent.ThreadLocalRandom;
 
 @Service
 public class BattleManagerService {
-    @Autowired
-    private CharacterRepository characterRepository;
-    @Autowired
-    private EnemyRepository enemyRepository;
-    @Autowired
-    private BattleRepository battleRepository;
-    private static int MAX_NUMBER_ENEMIES = 6;
-    @Autowired
-    private CharacterService characterService;
-    private List<Enemy> enemies;
-    private Hero player;
 
-    public BattleManagerService() {
+    private static final int HARD_CAP_ENEMIES = 6;
+
+    private final CharacterRepository characterRepository;
+    private final EnemyRepository enemyRepository;
+    private final BattleRepository battleRepository;
+    private final CharacterService characterService;
+
+    public BattleManagerService(
+            CharacterRepository characterRepository,
+            EnemyRepository enemyRepository,
+            BattleRepository battleRepository,
+            CharacterService characterService
+    ) {
+        this.characterRepository = characterRepository;
+        this.enemyRepository = enemyRepository;
+        this.battleRepository = battleRepository;
+        this.characterService = characterService;
     }
 
     @Transactional
-    public Battle initBattle(Long characterId) {
-        // 1. Prevent duplicate active encounters for the same character
-        return battleRepository.findByPlayerIdAndStatus(characterId, BattleStatus.IN_PROGRESS)
-                .orElseGet(() -> {
-                    Hero player = characterRepository.findById(characterId)
-                            .orElseThrow(() -> new IllegalArgumentException("Character not found with ID: " + characterId));
+    public Battle initBattle(List<Long> heroIds) {
+        if (heroIds == null || heroIds.size() < Battle.MIN_PLAYERS || heroIds.size() > Battle.MAX_PLAYERS) {
+            throw new IllegalArgumentException(
+                    "Battle requires between " + Battle.MIN_PLAYERS + " and " + Battle.MAX_PLAYERS + " heroes"
+            );
+        }
 
-                    Zone currentZone = player.getCurrentZone();
-                    List<Enemy> possibleEnemies = enemyRepository.findBySpawnZone(currentZone);
+        Set<Long> uniqueHeroIds = new LinkedHashSet<>(heroIds);
+        if (uniqueHeroIds.size() != heroIds.size()) {
+            throw new IllegalArgumentException("Duplicate heroes are not allowed in the same battle");
+        }
 
-                    if (possibleEnemies.isEmpty()) {
-                        throw new IllegalStateException("No enemies configured for zone: " + currentZone);
-                    }
+        for (Long heroId : uniqueHeroIds) {
+            if (battleRepository.existsByPlayers_IdAndStatus(heroId, BattleStatus.IN_PROGRESS)) {
+                throw new IllegalStateException("Hero already in an active battle: ID " + heroId);
+            }
+        }
 
-                    List<Enemy> spawnedEnemies = new ArrayList<>();
-                    this.calculate_max_number_enemies(player);
-                    int numEnemies = 1 + ThreadLocalRandom.current().nextInt(MAX_NUMBER_ENEMIES);
+        List<Hero> party = new ArrayList<>(uniqueHeroIds.size());
+        for (Long heroId : uniqueHeroIds) {
+            Hero hero = characterRepository.findById(heroId)
+                    .orElseThrow(() -> new IllegalArgumentException("Character not found with ID: " + heroId));
+            party.add(hero);
+        }
 
-                    for (int i = 0; i < numEnemies; i++) {
-                        int randomIndex = ThreadLocalRandom.current().nextInt(possibleEnemies.size());
-                        Enemy enemyTemplate = possibleEnemies.get(randomIndex);
-                        UUID id = UUID.randomUUID();
+        Hero leadHero = party.get(0);
+        Zone currentZone = leadHero.getCurrentZone();
+        List<Enemy> possibleEnemies = enemyRepository.findBySpawnZone(currentZone);
 
-                        spawnedEnemies.add(enemyTemplate.copy(id));
-                    }
+        if (possibleEnemies.isEmpty()) {
+            throw new IllegalStateException("No enemies configured for zone: " + currentZone);
+        }
 
-                    Battle battle = new Battle(player, spawnedEnemies);
-                    return battleRepository.save(battle);
-                });
+        int minEnemies = calculateMinEnemies(party);
+        int maxEnemies = calculateMaxEnemies(party, minEnemies);
+        int numEnemies = (minEnemies == maxEnemies)
+                ? minEnemies
+                : ThreadLocalRandom.current().nextInt(minEnemies, maxEnemies + 1);
+
+        List<Enemy> spawnedEnemies = new ArrayList<>(numEnemies);
+        for (int i = 0; i < numEnemies; i++) {
+            int randomIndex = ThreadLocalRandom.current().nextInt(possibleEnemies.size());
+            Enemy enemyTemplate = possibleEnemies.get(randomIndex);
+            spawnedEnemies.add(enemyTemplate.copy(UUID.randomUUID()));
+        }
+
+        Battle battle = new Battle(party, spawnedEnemies);
+        return battleRepository.save(battle);
     }
 
-    private void calculate_max_number_enemies(Hero player) {
-        int level = player.getLevel();
-        int minEnemies = ((level - 1) / 10) + 1;
+    // Backward-compatible single-hero overload
+    @Transactional
+    public Battle initBattle(Long characterId) {
+        return battleRepository.findByPlayers_IdAndStatus(characterId, BattleStatus.IN_PROGRESS)
+                .orElseGet(() -> initBattle(List.of(characterId)));
+    }
 
+    private int calculateMinEnemies(List<Hero> party) {
+        int maxLevel = party.stream().mapToInt(Hero::getLevel).max().orElse(1);
+        int level = Math.max(1, maxLevel);
+        return Math.min(HARD_CAP_ENEMIES, ((level - 1) / 10) + 1);
+    }
+
+    private int calculateMaxEnemies(List<Hero> party, int minEnemies) {
+        int maxLevel = party.stream().mapToInt(Hero::getLevel).max().orElse(1);
+        int level = Math.max(1, maxLevel);
         int maxLimit = ((level - 1) / 10) + 2;
-        MAX_NUMBER_ENEMIES = Math.min(6, Math.max(minEnemies, maxLimit));
+        return Math.min(HARD_CAP_ENEMIES, Math.max(minEnemies, maxLimit));
     }
 
     @Transactional
     public Battle endBattle(UUID battleId) {
-
         Battle battle = battleRepository.findById(battleId)
                 .orElseThrow(() -> new IllegalArgumentException("Battle not found with ID: " + battleId));
 
@@ -90,15 +122,15 @@ public class BattleManagerService {
             return battle;
         }
 
-        Hero player = battle.getPlayer();
+        int totalExpGained = battle.getEnemies().stream()
+                .filter(enemy -> enemy.getHp() <= 0)
+                .mapToInt(Enemy::getExpGiven)
+                .sum();
 
-        int totalExpGained = 0;
-        for (Enemy enemy : battle.getEnemies()) {
-            if (enemy.getHp() <= 0) {
-                totalExpGained += enemy.getExpGiven();
-            }
+        for (Hero hero : battle.getPlayers()) {
+            characterService.addExperienceAndProcessLevelUp(hero, totalExpGained);
+            characterRepository.save(hero);
         }
-        characterService.addExperienceAndProcessLevelUp(player, totalExpGained);
 
         boolean allEnemiesDefeated = battle.getEnemies().stream()
                 .allMatch(enemy -> enemy.getHp() <= 0);
@@ -106,7 +138,6 @@ public class BattleManagerService {
         battle.setStatus(allEnemiesDefeated ? BattleStatus.VICTORY : BattleStatus.DEFEAT);
         battle.clearEnemies();
 
-        characterRepository.save(player);
         return battleRepository.save(battle);
     }
 
@@ -114,11 +145,12 @@ public class BattleManagerService {
         attacker.attack(target);
     }
 
-    public void useSpell(GameCharacter attacker, List<GameCharacter> targets, Spell spell) throws NoSuchMethodException, InvocationTargetException, IllegalAccessException {
+    public void useSpell(GameCharacter attacker, List<GameCharacter> targets, Spell spell)
+            throws NoSuchMethodException, InvocationTargetException, IllegalAccessException {
         attacker.useSpell(spell, targets);
     }
 
-    @Transactional()
+    @Transactional
     public Enemy getEnemyById(UUID battleId, UUID enemyId) {
         Battle battle = battleRepository.findById(battleId)
                 .orElseThrow(() -> new IllegalArgumentException("Battle not found with ID: " + battleId));
@@ -130,12 +162,13 @@ public class BattleManagerService {
         return battle.getEnemies().stream()
                 .filter(enemy -> enemy.getEnemy_id().equals(enemyId))
                 .findFirst()
-                .orElseThrow(() -> new IllegalArgumentException("No enemy found with ID " + enemyId + " in battle " + battleId));
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "No enemy found with ID " + enemyId + " in battle " + battleId
+                ));
     }
 
-
     public Battle getActiveBattle(Long characterId) {
-        return battleRepository.findByPlayerIdAndStatus(characterId, BattleStatus.IN_PROGRESS)
+        return battleRepository.findByPlayers_IdAndStatus(characterId, BattleStatus.IN_PROGRESS)
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND,
                         "No active battle found for character ID: " + characterId
@@ -143,44 +176,86 @@ public class BattleManagerService {
     }
 
     @Transactional
-    public List<GameCharacter> processSpell(CharacterSpellRequest request) throws NoSuchMethodException, InvocationTargetException, IllegalAccessException {
+    public List<GameCharacter> processSpell(CharacterSpellRequest request)
+            throws NoSuchMethodException, InvocationTargetException, IllegalAccessException {
         Battle battle = battleRepository.findById(request.getBattle_id())
                 .orElseThrow(() -> new IllegalArgumentException("Battle not found"));
 
-        Hero player = characterRepository.findById(request.getCharacter_id())
-                .orElseThrow(() -> new IllegalArgumentException("Player not found"));
-
-        Spell spell = Spell.valueOf(request.getSpell());
-
-        if (player.getClassType() != spell.getClassType()) {
-            throw new IllegalStateException(player.getName() + " não pode conjurar magias da classe " + spell.getClassType());
+        if (battle.isFinished()) {
+            throw new IllegalStateException("Battle is already finished");
         }
 
-        if (player.getMana() < spell.getManaCost()) {
+        Hero caster = battle.getPlayers().stream()
+                .filter(h -> h.getId().equals(request.getCharacter_id()))
+                .findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Player is not part of this battle"));
+
+        if (caster.getHp() <= 0) {
+            throw new IllegalStateException("Defeated hero cannot cast spells");
+        }
+
+        Spell spell = resolveSpell(request.getSpell());
+
+        if (caster.getClassType() != spell.getClassType()) {
+            throw new IllegalStateException(
+                    caster.getName() + " cannot cast spells of class " + spell.getClassType()
+            );
+        }
+
+        if (caster.getMana() < spell.getManaCost()) {
             throw new IllegalStateException("Not enough mana");
         }
 
-        List<GameCharacter> enemies = new ArrayList<>();
-        int maxTargets = spell.getNumTargets();
-        for (UUID uuid : request.getTargets()) {
-            if (maxTargets <= 0) {
+        List<UUID> requestedTargets = request.getTargets();
+        if (requestedTargets == null || requestedTargets.isEmpty()) {
+            throw new IllegalArgumentException("At least one target is required");
+        }
+
+        Set<UUID> uniqueTargets = new LinkedHashSet<>(requestedTargets);
+        List<GameCharacter> targets = new ArrayList<>();
+        int remainingTargets = spell.getNumTargets();
+
+        for (UUID uuid : uniqueTargets) {
+            if (remainingTargets <= 0) {
                 break;
             }
             Enemy targetEnemy = battle.getEnemies().stream()
-                    .filter(e -> e.getEnemy_id().equals(uuid)) // assumindo que targetId é o UUID
+                    .filter(e -> e.getEnemy_id().equals(uuid))
                     .findFirst()
-                    .orElseThrow(() -> new IllegalArgumentException("Enemy not found"));
-            enemies.add(targetEnemy);
+                    .orElseThrow(() -> new IllegalArgumentException("Enemy not found: " + uuid));
+
+            if (targetEnemy.getHp() > 0) {
+                targets.add(targetEnemy);
+                remainingTargets--;
+            }
         }
 
+        if (targets.isEmpty()) {
+            throw new IllegalStateException("No valid living targets selected");
+        }
 
-        player.setMana(player.getMana() - spell.getManaCost());
+        caster.setMana(caster.getMana() - spell.getManaCost());
+        caster.useSpell(spell, targets);
 
-        player.useSpell(spell, enemies);
-
-        characterRepository.save(player);
+        characterRepository.save(caster);
         battleRepository.save(battle);
 
-        return enemies;
+        return targets;
+    }
+
+    private Spell resolveSpell(String rawSpell) {
+        if (rawSpell == null || rawSpell.isBlank()) {
+            throw new IllegalArgumentException("Spell cannot be null or blank");
+        }
+        try {
+            return Spell.valueOf(rawSpell);
+        } catch (IllegalArgumentException ex) {
+            for (Spell s : Spell.values()) {
+                if (s.name().equalsIgnoreCase(rawSpell.trim())) {
+                    return s;
+                }
+            }
+            throw new IllegalArgumentException("Invalid spell: " + rawSpell);
+        }
     }
 }
