@@ -8,9 +8,11 @@ import com.example.rpg.gameCharacter.Enemy;
 import com.example.rpg.gameCharacter.GameCharacter;
 import com.example.rpg.gameCharacter.Hero;
 import com.example.rpg.gameElements.Battle;
+import com.example.rpg.gameElements.SaveHero;
 import com.example.rpg.jpa.BattleRepository;
 import com.example.rpg.jpa.CharacterRepository;
 import com.example.rpg.jpa.EnemyRepository;
+import com.example.rpg.jpa.SaveHeroRepository;
 import jakarta.transaction.Transactional;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -29,17 +31,19 @@ public class BattleManagerService {
     private final EnemyRepository enemyRepository;
     private final BattleRepository battleRepository;
     private final CharacterService characterService;
+    private final SaveHeroRepository saveHeroRepository;
 
     public BattleManagerService(
             CharacterRepository characterRepository,
             EnemyRepository enemyRepository,
             BattleRepository battleRepository,
-            CharacterService characterService
-    ) {
+            CharacterService characterService,
+            SaveHeroRepository saveHeroRepository) {
         this.characterRepository = characterRepository;
         this.enemyRepository = enemyRepository;
         this.battleRepository = battleRepository;
         this.characterService = characterService;
+        this.saveHeroRepository = saveHeroRepository;
     }
 
     @Transactional
@@ -61,14 +65,14 @@ public class BattleManagerService {
             }
         }
 
-        List<Hero> party = new ArrayList<>(uniqueHeroIds.size());
+        List<SaveHero> party = new ArrayList<>(uniqueHeroIds.size());
         for (Long heroId : uniqueHeroIds) {
-            Hero hero = characterRepository.findById(heroId)
+            SaveHero hero = saveHeroRepository.findById(heroId)
                     .orElseThrow(() -> new IllegalArgumentException("Character not found with ID: " + heroId));
             party.add(hero);
         }
 
-        Hero leadHero = party.get(0);
+        SaveHero leadHero = party.get(0);
         Zone currentZone = leadHero.getCurrentZone();
         List<Enemy> possibleEnemies = enemyRepository.findBySpawnZone(currentZone);
 
@@ -100,14 +104,14 @@ public class BattleManagerService {
                 .orElseGet(() -> initBattle(List.of(characterId)));
     }
 
-    private int calculateMinEnemies(List<Hero> party) {
-        int maxLevel = party.stream().mapToInt(Hero::getLevel).max().orElse(1);
+    private int calculateMinEnemies(List<SaveHero> party) {
+        int maxLevel = party.stream().mapToInt(SaveHero::getLevel).max().orElse(1);
         int level = Math.max(1, maxLevel);
         return Math.min(HARD_CAP_ENEMIES, ((level - 1) / 10) + 1);
     }
 
-    private int calculateMaxEnemies(List<Hero> party, int minEnemies) {
-        int maxLevel = party.stream().mapToInt(Hero::getLevel).max().orElse(1);
+    private int calculateMaxEnemies(List<SaveHero> party, int minEnemies) {
+        int maxLevel = party.stream().mapToInt(SaveHero::getLevel).max().orElse(1);
         int level = Math.max(1, maxLevel);
         int maxLimit = ((level - 1) / 10) + 2;
         return Math.min(HARD_CAP_ENEMIES, Math.max(minEnemies, maxLimit));
@@ -127,9 +131,9 @@ public class BattleManagerService {
                 .mapToInt(Enemy::getExpGiven)
                 .sum();
 
-        for (Hero hero : battle.getPlayers()) {
+        for (SaveHero hero : battle.getSaveHeroes()) {
             characterService.addExperienceAndProcessLevelUp(hero, totalExpGained);
-            characterRepository.save(hero);
+            saveHeroRepository.save(hero);
         }
 
         boolean allEnemiesDefeated = battle.getEnemies().stream()
@@ -185,7 +189,7 @@ public class BattleManagerService {
             throw new IllegalStateException("Battle is already finished");
         }
 
-        Hero caster = battle.getPlayers().stream()
+        SaveHero caster = battle.getSaveHeroes().stream()
                 .filter(h -> h.getId().equals(request.getCharacter_id()))
                 .findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("Player is not part of this battle"));
@@ -234,10 +238,12 @@ public class BattleManagerService {
             throw new IllegalStateException("No valid living targets selected");
         }
 
-        caster.setMana(caster.getMana() - spell.getManaCost());
-        caster.useSpell(spell, targets);
+        Hero casterCombat = toCombatHero(caster);
+        casterCombat.setMana(caster.getMana() - spell.getManaCost());
+        casterCombat.useSpell(spell, targets);
 
-        characterRepository.save(caster);
+        syncFromCombatHero(caster, casterCombat);
+        saveHeroRepository.save(caster);
         battleRepository.save(battle);
 
         return targets;
@@ -257,5 +263,28 @@ public class BattleManagerService {
             }
             throw new IllegalArgumentException("Invalid spell: " + rawSpell);
         }
+    }
+
+    private Hero toCombatHero(SaveHero saveHero) {
+        Hero combatHero = Hero.getClass(saveHero.getClassType(), saveHero.getName());
+        combatHero.setId(saveHero.getId());
+        syncFromCombatHero(saveHero, combatHero);
+        return combatHero;
+    }
+
+    private void syncFromCombatHero(SaveHero saveHero, Hero combatHero) {
+        saveHero.setLevel(combatHero.getLevel());
+        saveHero.setExperience(combatHero.getExperience());
+        saveHero.setNextLevelExperience(combatHero.getNextLevelExperience());
+        saveHero.setMaxHp(combatHero.getMaxHp());
+        saveHero.setHp(combatHero.getHp());
+        saveHero.setMaxMana(combatHero.getMaxMana());
+        saveHero.setMana(combatHero.getMana());
+        saveHero.setAttack(combatHero.getAttack());
+        saveHero.setDefense(combatHero.getDefense());
+        saveHero.setMagic(combatHero.getMagic());
+        saveHero.setResistance(combatHero.getResistance());
+        saveHero.setDexterity(combatHero.getDexterity());
+        saveHero.setCurrentZone(combatHero.getCurrentZone());
     }
 }

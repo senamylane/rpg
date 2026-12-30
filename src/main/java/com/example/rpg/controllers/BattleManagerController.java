@@ -36,7 +36,7 @@ public class BattleManagerController {
     @PostMapping(path = "/init")
     @Transactional
     public @ResponseBody Battle initBattle(@Valid @RequestBody InitBattleRequest request) {
-        return battleManagerService.initBattle(request.getCharacterIds());
+        return battleManagerService.initBattle(request.saveHeroIds());
     }
 
     @PostMapping(path = "/end/{battle_id}") // Map ONLY POST Requests

@@ -1,21 +1,25 @@
 package com.example.rpg.controllers;
 
 import com.example.rpg.dto.CreateCharacterRequest;
+import com.example.rpg.dto.HeroTemplateResponse;
 import com.example.rpg.dto.PickUpEquipmentRequest;
 import com.example.rpg.enums.Zone;
 import com.example.rpg.equipment.Equipment;
 import com.example.rpg.gameCharacter.Hero;
+import com.example.rpg.gameCharacter.HeroTemplate;
 import com.example.rpg.gameCharacter.Warrior;
 import com.example.rpg.jpa.CharacterRepository;
+import com.example.rpg.jpa.HeroTemplateRepository;
 import com.example.rpg.services.EquipmentService;
 import jakarta.transaction.Transactional;
 import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
-import java.util.Optional;
 
 @RestController // This means that this class is a Controller
 @RequestMapping(path = "/character") // This means URL's start with /demo (after Application path)
@@ -25,16 +29,41 @@ public class GameCharacterController {
     private CharacterRepository characterRepository;
     @Autowired
     private EquipmentService equipmentService;
+    @Autowired
+    private HeroTemplateRepository heroTemplateRepository;
 
     @PostMapping(path = "/create") // Map ONLY POST Requests
     @Transactional
-    public @ResponseBody Hero addNewUser(@Valid @RequestBody CreateCharacterRequest request) {
-        // @ResponseBody means the returned String is the response, not a view name
-        // @RequestParam means it is a parameter from the GET or POST request
+    @ResponseStatus(HttpStatus.CREATED)
+    public HeroTemplateResponse addNewUser(@Valid @RequestBody CreateCharacterRequest request) {
+        if (request == null || request.getName() == null || request.getName().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Nome do herói é obrigatório.");
+        }
+        if (request.classType() == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Classe do herói é obrigatória.");
+        }
         String name = request.getName();
-        Hero n = Hero.getClass(request.classType(), name);
 
-        return characterRepository.save(n);
+        Hero blueprint = Hero.getClass(request.classType(), name);
+
+        HeroTemplate template = new HeroTemplate();
+        template.setName(name);
+        template.setClassType(request.classType());
+        template.setHp(blueprint.getMaxHp());
+        template.setMana(blueprint.getMaxMana());
+        template.setAttack(blueprint.getAttack());
+        template.setDefense(blueprint.getDefense());
+        template.setMagic(blueprint.getMagic());
+        template.setResistance(blueprint.getResistance());
+
+        template.setDexterity(blueprint.getDexterity());
+        template.setCharisma(blueprint.getCharisma());
+        template.setConstitution(blueprint.getConstitution());
+        template.setForce(blueprint.getForce());
+        template.setIntelligence(blueprint.getIntelligence());
+
+        HeroTemplate saved = heroTemplateRepository.save(template);
+        return HeroTemplateResponse.from(saved);
     }
 
     @PostMapping(path = "/update") // Map ONLY POST Requests
@@ -48,10 +77,12 @@ public class GameCharacterController {
         return characterRepository.save(n);
     }
 
-    @GetMapping(path = "/all")
-    public @ResponseBody Iterable<Hero> getAllUsers() {
-        // This returns a JSON or XML with the users
-        return characterRepository.findAll();
+    @GetMapping("/all")
+    public List<HeroTemplateResponse> findAll() {
+        return heroTemplateRepository.findAllByOrderByIdAsc()
+                .stream()
+                .map(HeroTemplateResponse::from)
+                .toList();
     }
 
     @GetMapping(path = "/find")
@@ -61,9 +92,10 @@ public class GameCharacterController {
     }
 
     @GetMapping(path = "/{character_id}")
-    public @ResponseBody Optional<Hero> getCharacterByName(@PathVariable Long character_id) {
-        // This returns a JSON or XML with the users
-        return characterRepository.findById(character_id);
+    public HeroTemplateResponse getCharacterById(@PathVariable Long character_id) {
+        HeroTemplate template = heroTemplateRepository.findById(character_id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Herói base não encontrado."));
+        return HeroTemplateResponse.from(template);
     }
 
     @GetMapping(path = "/inventory")
