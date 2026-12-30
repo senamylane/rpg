@@ -3,7 +3,6 @@ package com.example.rpg.gameElements;
 import com.example.rpg.enums.BattleStatus;
 import com.example.rpg.enums.Turn;
 import com.example.rpg.gameCharacter.Enemy;
-import com.example.rpg.gameCharacter.Hero;
 import jakarta.persistence.*;
 
 import java.util.ArrayList;
@@ -23,11 +22,11 @@ public class Battle {
 
     @ManyToMany(fetch = FetchType.LAZY)
     @JoinTable(
-            name = "battle_heroes",
+            name = "battle_save_heroes",
             joinColumns = @JoinColumn(name = "battle_id"),
-            inverseJoinColumns = @JoinColumn(name = "character_id")
+            inverseJoinColumns = @JoinColumn(name = "save_hero_id")
     )
-    private List<Hero> players = new ArrayList<>();
+    private List<SaveHero> saveHeroes = new ArrayList<>();
 
     @OneToMany(cascade = CascadeType.ALL, orphanRemoval = true)
     @JoinColumn(name = "battle_id")
@@ -44,17 +43,17 @@ public class Battle {
     public Battle() {
     }
 
-    public Battle(Hero player, List<Enemy> enemies) {
+    public Battle(SaveHero player, List<Enemy> enemies) {
         if (player != null) {
-            this.players.add(player);
+            this.saveHeroes.add(player);
         }
         if (enemies != null) {
             this.enemies = enemies;
         }
     }
 
-    public Battle(List<Hero> players, List<Enemy> enemies) {
-        setPlayers(players);
+    public Battle(List<SaveHero> saveHeroes, List<Enemy> enemies) {
+        setPlayers(saveHeroes);
         if (enemies != null) {
             this.enemies = enemies;
         }
@@ -68,33 +67,33 @@ public class Battle {
         this.id = id;
     }
 
-    public List<Hero> getPlayers() {
-        return players;
+    public List<SaveHero> getSaveHeroes() {
+        return saveHeroes;
     }
 
-    public void setPlayers(List<Hero> players) {
-        if (players == null || players.size() < MIN_PLAYERS || players.size() > MAX_PLAYERS) {
+    public void setPlayers(List<SaveHero> saveHeroes) {
+        if (saveHeroes == null || saveHeroes.size() < MIN_PLAYERS || saveHeroes.size() > MAX_PLAYERS) {
             throw new IllegalArgumentException(
-                    "Battle requires between " + MIN_PLAYERS + " and " + MAX_PLAYERS + " players"
+                    "Battle requires between " + MIN_PLAYERS + " and " + MAX_PLAYERS + " saveHeroes"
             );
         }
-        this.players = new ArrayList<>(players);
+        this.saveHeroes = new ArrayList<>(saveHeroes);
     }
 
     /**
      * Backward-compatible helper for single-hero callers; returns first hero or null.
      */
-    public Hero getPlayer() {
-        return players.isEmpty() ? null : players.get(0);
+    public SaveHero getPlayer() {
+        return saveHeroes.isEmpty() ? null : saveHeroes.get(0);
     }
 
     /**
      * Backward-compatible helper for single-hero callers.
      */
-    public void setPlayer(Hero player) {
-        this.players.clear();
+    public void setPlayer(SaveHero player) {
+        this.saveHeroes.clear();
         if (player != null) {
-            this.players.add(player);
+            this.saveHeroes.add(player);
         }
     }
 
@@ -137,4 +136,5 @@ public class Battle {
     public void clearEnemies() {
         this.enemies.clear();
     }
+
 }

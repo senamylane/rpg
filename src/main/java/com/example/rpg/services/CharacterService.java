@@ -1,6 +1,6 @@
 package com.example.rpg.services;
 
-import com.example.rpg.gameCharacter.Hero;
+import com.example.rpg.gameElements.SaveHero;
 import com.example.rpg.jpa.CharacterRepository;
 import com.example.rpg.jpa.EquipmentRepository;
 import jakarta.transaction.Transactional;
@@ -15,7 +15,7 @@ public class CharacterService {
     private EquipmentRepository equipmentRepository;
 
     @Transactional
-    public void addExperienceAndProcessLevelUp(Hero character, int expGained) {
+    public void addExperienceAndProcessLevelUp(SaveHero character, int expGained) {
         character.setExperience(character.getExperience() + expGained);
 
         while (character.getExperience() >= character.getNextLevelExperience()) {
@@ -26,8 +26,6 @@ public class CharacterService {
             }
 
             character.setExperience(character.getExperience() - character.getNextLevelExperience());
-
-            character.setLevel(character.getLevel() + 1);
 
             // Aplica os bônus do novo nível
             character.setLevel(character.getLevel() + 1);
